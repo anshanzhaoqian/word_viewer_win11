@@ -1,0 +1,18 @@
+#include "resource.h"
+#include <windows.h>
+
+// The 4.5 MB word list is compiled into the executable as a binary resource.
+IDR_JSON    RCDATA      "coca20000.json"
+
+// Optional keyboard shortcuts: Left/Right = previous/next,
+// Home/End = first/last word.
+IDR_ACCEL   ACCELERATORS
+{
+    VK_LEFT,   ID_GO_PREV,  VIRTKEY
+    VK_RIGHT,  ID_GO_NEXT,  VIRTKEY
+    VK_HOME,   ID_GO_FIRST, VIRTKEY
+    VK_END,    ID_GO_LAST,  VIRTKEY
+}
+
+// Enable modern Windows visual styles for the controls.
+1           24          "app.manifest"
