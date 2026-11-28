@@ -1,0 +1,86 @@
+name: Release
+
+# Builds the native Win32 C++ viewer and publishes the EXE as a GitHub Release.
+# Trigger: push a version tag (e.g. git tag v1.0.0 && git push origin v1.0.0),
+#          or run this workflow manually from the Actions tab.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # Path relative to the repository root that contains main.cpp, resources.rc,
+  # resource.h, app.manifest and coca20000.json.
+  # Set to '.' if those files are at the repository root instead.
+  PROJECT_DIR: word_viewer
+  EXE_NAME: COCAWordViewer.exe
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up MSVC x64 build environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Compile resources and application
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: cmd
+        run: |
+          rc /nologo /fo resources.res resources.rc
+          if errorlevel 1 exit /b 1
+          cl /nologo /utf-8 /W4 /O2 /EHsc /DUNICODE /D_UNICODE /Fe:COCAWordViewer.exe main.cpp resources.res /link user32.lib gdi32.lib
+          if errorlevel 1 exit /b 1
+
+      - name: Verify build output
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: pwsh
+        run: |
+          if (-not (Test-Path .\COCAWordViewer.exe)) { throw 'Executable was not produced' }
+          $exe = Get-Item .\COCAWordViewer.exe
+          $json = Get-Item .\coca20000.json
+          # The complete word list is embedded as an RCDATA resource.
+          if ($exe.Length -lt $json.Length) { throw 'Embedded word list appears to be missing' }
+          Write-Host "Built $($exe.Name) ($($exe.Length) bytes); source JSON $($json.Length) bytes"
+
+      - name: Smoke test (main window)
+        working-directory: ${{ env.PROJECT_DIR }}
+        shell: pwsh
+        run: |
+          $proc = Start-Process -FilePath .\COCAWordViewer.exe -PassThru
+          try {
+            Start-Sleep -Seconds 3
+            $proc.Refresh()
+            if ($proc.HasExited) { throw 'Viewer exited immediately' }
+            if ($proc.MainWindowHandle -eq [IntPtr]::Zero) { throw 'Main window was not created' }
+            Write-Host 'Main window created successfully'
+          } finally {
+            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+            $proc.WaitForExit()
+          }
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: COCAWordViewer
+          path: ${{ env.PROJECT_DIR }}/COCAWordViewer.exe
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('manual-{0}', github.run_number) }}
+          name: ${{ github.ref_type == 'tag' && github.ref_name || format('Manual build #{0}', github.run_number) }}
+          files: ${{ env.PROJECT_DIR }}/COCAWordViewer.exe
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
